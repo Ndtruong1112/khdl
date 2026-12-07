@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CSE3040 — Dashboard Dự Đoán Rủi Ro Vi Phạm SLA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <!-- ======================================================================
+       1. CARBON UI SHELL TOP HEADER (g100 #161616, 48px)
+       ====================================================================== -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="topbar-brand">
+        <span class="shell-prefix">CSE3040</span>
+        <span class="shell-title">SLA Risk Monitor</span>
+        <span class="shell-divider" aria-hidden="true"></span>
+        <span class="shell-meta">Nguyễn Duy Trường (24110276) · Quản lý tác nghiệp CNTT · 24.918 × 10 cột</span>
+      </div>
+
+      <div class="topbar-actions" role="navigation" aria-label="Điều hướng nhanh">
+        <button type="button" class="shell-nav-btn js-jump" data-tab="scenarios" data-target="scenarios-section">Kịch bản xử lý</button>
+        <button type="button" class="shell-nav-btn js-jump" data-tab="operations" data-target="simulator-section">Thử dự đoán ticket</button>
+        <button type="button" class="shell-nav-btn shell-nav-primary js-jump" data-tab="verification" data-target="data-preview-section">Dữ liệu 10 / 36 cột</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================================================================
+       2. PAGE CONTEXT HEADER (g10 #ffffff)
+       ====================================================================== -->
+  <section class="page-header">
+    <div class="container">
+      <h1>Dự đoán &amp; Cảnh báo sớm vi phạm SLA — Cấp Quản lý tác nghiệp (t=0)</h1>
+      <p class="subtitle">
+        Mức độ ưu tiên cao không chắc chắn trễ và ưu tiên thấp không chắc chắn đúng hạn. Mô hình chấm điểm xác suất ngay khi mở ticket trên 24.918 × 10 cột ServiceNow UCI để chủ động giám sát, can thiệp và giảm nguy cơ phạt hợp đồng.
+      </p>
+      <div class="workflow-strip" aria-label="Kịch bản xử lý 5 bước theo Slide 6">
+        <button type="button" class="workflow-step js-jump" data-tab="overview" data-target="global-threshold-bar">1. Dự đoán rủi ro SLA</button>
+        <span class="workflow-arrow" aria-hidden="true">→</span>
+        <button type="button" class="workflow-step js-jump" data-tab="overview" data-target="overview-charts">2. Phân tích sự cố có nguy cơ</button>
+        <span class="workflow-arrow" aria-hidden="true">→</span>
+        <button type="button" class="workflow-step js-jump" data-tab="scenarios" data-target="scenarios-section">3. Đề xuất cải thiện / phân tuyến</button>
+        <span class="workflow-arrow" aria-hidden="true">→</span>
+        <button type="button" class="workflow-step js-jump" data-tab="scenarios" data-target="decision-card">4. Nhà quản lý lựa chọn</button>
+        <span class="workflow-arrow" aria-hidden="true">→</span>
+        <button type="button" class="workflow-step js-jump" data-tab="operations" data-target="simulator-section">5. Mô phỏng &amp; Theo dõi thực tế</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       3. CARBON LINE TABS NAVIGATION
+       ====================================================================== -->
+  <nav class="tab-nav-wrap" aria-label="Điều hướng các phần Dashboard">
+    <div class="container tab-nav-inner">
+      <div class="tab-buttons" role="tablist" aria-label="Các phân hệ phân tích">
+        <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="overview">1. Dự đoán &amp; Tổng quan</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="scenarios">2. Đề xuất &amp; Kịch bản</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="descriptive">3. Phân tích mô tả</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="operations">4. Mô phỏng &amp; Theo dõi</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="verification">5. Mô hình &amp; Dữ liệu</button>
+      </div>
+      <div class="tab-view-toggle">
+        <button type="button" id="btn-show-all" class="btn btn-outline btn-sm">Hiện tất cả</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container main-content">
+    <!-- ====================================================================
+         THANH ĐIỀU CHỈNH NGƯỠNG CHUNG (Áp dụng cho Tab 1, Tab 2, Tab 4)
+         ==================================================================== -->
+    <section class="card control-bar" id="global-threshold-bar" aria-label="Điều chỉnh ngưỡng cảnh báo">
+      <div class="control-head">
+        <div>
+          <h2>Ngưỡng cảnh báo P(Y=1|X) theo năng lực xử lý</h2>
+          <p class="muted">Thay đổi ngưỡng để quan sát đánh đổi giữa độ phủ bắt ca trễ (Recall), cảnh báo giả và tải kịch bản.</p>
+        </div>
+        <div class="control-buttons">
+          <button type="button" id="btn-reset-thr" class="btn btn-outline btn-sm">Mặc định (0.35 / 0.55)</button>
+          <a id="btn-export-csv" href="/api/export" class="btn btn-primary btn-sm">Xuất CSV theo bộ lọc</a>
+        </div>
+      </div>
+
+      <div class="sliders-grid">
+        <div class="slider-box">
+          <div class="slider-label">
+            <label for="yellow-thr">Ngưỡng Vàng (Theo dõi / Kiểm soát chuyển tuyến)</label>
+            <strong id="val-yellow-thr" class="badge badge-yellow">{{ '%.2f'|format(options.default_yellow_thr) }}</strong>
+          </div>
+          <input type="range" id="yellow-thr" min="0.15" max="0.75" step="0.01" value="{{ options.default_yellow_thr }}" aria-label="Ngưỡng Vàng theo dõi rủi ro">
+        </div>
+
+        <div class="slider-box">
+          <div class="slider-label">
+            <label for="red-thr">Ngưỡng Đỏ (Can thiệp trực tiếp khi mở ticket)</label>
+            <strong id="val-red-thr" class="badge badge-red">{{ '%.2f'|format(options.default_red_thr) }}</strong>
+          </div>
+          <input type="range" id="red-thr" min="0.30" max="0.90" step="0.01" value="{{ options.default_red_thr }}" aria-label="Ngưỡng Đỏ can thiệp trực tiếp">
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         TAB 1: TỔNG QUAN & NGHỊCH LÝ PRIORITY
+         ==================================================================== -->
+    <div class="tab-panel active" data-tab="overview">
+      <section class="cds--row" aria-label="Chỉ số tổng quan mô hình">
+        <article class="kpi-card col-kpi">
+          <span class="kpi-title">Năng lực phân tách (ROC-AUC)</span>
+          <strong id="kpi-auc" class="kpi-value">--</strong>
+          <span class="kpi-note">Độc lập ngưỡng trên 4.984 ticket test</span>
+        </article>
+
+        <article class="kpi-card col-kpi">
+          <span class="kpi-title">Độ phủ bắt ca trễ (Đỏ + Vàng)</span>
+          <strong id="kpi-coverage" class="kpi-value">--</strong>
+          <span id="kpi-coverage-note" class="kpi-note">--</span>
+        </article>
+
+        <article class="kpi-card col-kpi">
+          <span class="kpi-title">Chỉ số tại ngưỡng Vàng (<span id="kpi-thr-label">0.35</span>)</span>
+          <strong id="kpi-f1" class="kpi-value">--</strong>
+          <span id="kpi-prf-note" class="kpi-note">--</span>
+        </article>
+
+        <article class="kpi-card col-kpi">
+          <span class="kpi-title">Quyết định quản lý đã ghi nhận</span>
+          <strong id="kpi-decisions" class="kpi-value">0</strong>
+          <span class="kpi-note">Đồng bộ từ bảng ticket &amp; kịch bản</span>
+        </article>
+      </section>
+
+      <section class="tiers-grid" id="tiers-cards" aria-label="Phân tầng cảnh báo">
+        <!-- Render tự động bằng JS từ /api/overview -->
+      </section>
+
+      <section class="charts-grid" id="overview-charts" aria-label="Biểu đồ phân tích">
+        <article class="card chart-card">
+          <h3>1. Phân tầng cảnh báo thực tế (Tập Test)</h3>
+          <p class="chart-sub">Tỷ lệ trễ SLA thực tế và số lượng ticket trong từng tầng theo ngưỡng đang chọn</p>
+          <div id="chart-tiers" class="chart-body"></div>
+        </article>
+
+        <article class="card chart-card">
+          <h3>2. Rủi ro thực tế theo Priority (24.918 ticket)</h3>
+          <p class="chart-sub">1 - Critical vẫn có 19,5% đúng hạn (80,5% trễ); 4 - Low vẫn trễ 14,7%; nhóm 3 - Moderate chiếm 93,86% tổng ca trễ</p>
+          <div id="chart-priority" class="chart-body"></div>
+        </article>
+
+        <article class="card chart-card">
+          <h3>3. Đánh đổi Precision – Recall theo ngưỡng P</h3>
+          <p class="chart-sub">Hai vạch dọc biểu diễn vị trí Ngưỡng Vàng và Ngưỡng Đỏ đang chọn</p>
+          <div id="chart-pr-curve" class="chart-body"></div>
+        </article>
+
+        <article class="card chart-card">
+          <h3>4. Yếu tố tác động mạnh nhất (Hệ số Beta &amp; Odds Ratio)</h3>
+          <p class="chart-sub">Đỏ = Tăng nguy cơ trễ SLA | Xanh = Giảm nguy cơ trễ SLA</p>
+          <div id="chart-betas" class="chart-body"></div>
+        </article>
+      </section>
+    </div>
+
+    <!-- ====================================================================
+         TAB 2: KỊCH BẢN WHAT-IF & RA QUYẾT ĐỊNH
+         ==================================================================== -->
+    <div class="tab-panel" data-tab="scenarios" id="scenarios-section">
+      <section class="card notice-banner">
+        <div>
+          <strong>Nguyên tắc hỗ trợ quyết định (Cấp Quản lý tác nghiệp) &amp; Sạch rò rỉ t=0:</strong> Dữ liệu UCI gốc không có cột tiền tệ, nên trần công suất, ngân sách và % giảm trễ là <strong>tham số giả định minh họa</strong> trên lô test 4.984 ticket để so sánh rủi ro quá tải giữa 4 phương án (không dùng biến hậu kiểm <code>reassignment_count</code>; riêng Kịch bản C có đo tác động trực tiếp từ mô hình <code>X→X'</code>).
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="control-head">
+          <div>
+            <h2>Tham số ràng buộc nguồn lực (What-If)</h2>
+            <p class="muted">Điều chỉnh công suất, ngân sách hoặc mức giảm trễ giả định để so sánh 4 phương án.</p>
+          </div>
+          <div class="control-buttons">
+            <button type="button" class="btn btn-outline btn-sm js-cap-preset" data-cap="300" data-bud="70" data-eff="40">Thiếu nhân lực (300 ca / 70tr)</button>
+            <button type="button" class="btn btn-outline btn-sm js-cap-preset" data-cap="450" data-bud="120" data-eff="45">Cân đối chuẩn (450 ca / 120tr)</button>
+            <button type="button" class="btn btn-outline btn-sm js-cap-preset" data-cap="700" data-bud="200" data-eff="55">Tăng cường (700 ca / 200tr)</button>
+          </div>
+        </div>
+
+        <div class="scenario-inputs-grid">
+          <div class="slider-box">
+            <div class="slider-label">
+              <label for="input-capacity">Trần công suất can thiệp (ca/lô)</label>
+              <input type="number" id="input-capacity" class="mini-num" min="50" max="2000" step="10" value="{{ options.default_capacity_limit }}">
+            </div>
+            <input type="range" id="range-capacity" min="100" max="1200" step="10" value="{{ options.default_capacity_limit }}" aria-label="Thanh trượt trần công suất">
+          </div>
+
+          <div class="slider-box">
+            <div class="slider-label">
+              <label for="input-budget">Ngân sách vận hành (triệu VNĐ)</label>
+              <input type="number" id="input-budget" class="mini-num" min="10" max="1000" step="5" value="{{ options.default_budget_million | int }}">
+            </div>
+            <input type="range" id="range-budget" min="20" max="350" step="5" value="{{ options.default_budget_million | int }}" aria-label="Thanh trượt ngân sách vận hành">
+          </div>
+
+          <div class="slider-box">
+            <div class="slider-label">
+              <label for="input-effect">Giả định giảm trễ khi can thiệp (%)</label>
+              <input type="number" id="input-effect" class="mini-num" min="10" max="85" step="1" value="{{ options.default_effect_pct | int }}">
+            </div>
+            <input type="range" id="range-effect" min="15" max="75" step="1" value="{{ options.default_effect_pct | int }}" aria-label="Thanh trượt hiệu quả giả định">
+          </div>
+        </div>
+
+        <div id="scenario-baseline-bar" class="baseline-strip">
+          <!-- Render tự động trạng thái nền -->
+        </div>
+      </section>
+
+      <section class="charts-grid">
+        <article class="card chart-card">
+          <h3>So sánh tác động: Ca trễ giảm được vs. Quá tải nguồn lực</h3>
+          <p class="chart-sub">Kịch bản A dồn lực vượt trần năng lực gây tràn tải; B, C, D phân bổ theo đặc trưng mở ticket t=0</p>
+          <div id="chart-scenario-tradeoff" class="chart-body"></div>
+        </article>
+
+        <article class="card" id="decision-card">
+          <h3>4. Nhà quản lý lựa chọn phương án</h3>
+          <p class="chart-sub">Cấp quản lý tác nghiệp chọn kịch bản phù hợp năng lực đội trực và lưu quyết định</p>
+          <div class="decision-box">
+            <div class="decision-current">
+              Phương án đang chọn: <strong id="chosen-scenario-name">--</strong>
+            </div>
+            <label for="chosen-scenario-note" class="decision-note-label">
+              Lý do chọn phương án:
+              <textarea id="chosen-scenario-note" rows="3" placeholder="VD: Chọn Kịch bản D — xử lý nhóm Moderate rủi ro cao trong trần công suất 450 ca và giữ ổn định luồng Xanh."></textarea>
+            </label>
+            <div class="decision-actions">
+              <button type="button" id="btn-save-scenario-decision" class="btn btn-primary">Lưu quyết định</button>
+              <span id="scenario-save-status" class="muted"></span>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section id="scenario-cards-grid" class="scenarios-cards-grid" aria-label="Chi tiết 4 kịch bản can thiệp">
+        <!-- Render tự động 4 card A/B/C/D -->
+      </section>
+    </div>
+
+    <!-- ====================================================================
+         TAB 3: THỐNG KÊ MÔ TẢ & PHÂN PHỐI DỮ LIỆU
+         ==================================================================== -->
+    <div class="tab-panel" data-tab="descriptive" id="descriptive-section">
+      <section class="charts-grid">
+        <article class="card chart-card">
+          <div class="chart-head-inline">
+            <div>
+              <h3>1. Histogram &amp; Đa giác tần số xác suất P(Y=1|X)</h3>
+              <p class="chart-sub">So sánh phân phối xác suất giữa ca đúng hạn (y=0) và trễ SLA (y=1)</p>
+            </div>
+            <div class="pill-group" role="group" aria-label="Chọn độ rộng khoảng chia bin">
+              <button type="button" class="pill-btn js-bin-btn" data-bin="0.05">Bin 0.05</button>
+              <button type="button" class="pill-btn active js-bin-btn" data-bin="0.10">Bin 0.10</button>
+              <button type="button" class="pill-btn js-bin-btn" data-bin="0.20">Bin 0.20</button>
+            </div>
+          </div>
+          <div id="chart-hist-poly" class="chart-body"></div>
+        </article>
+
+        <article class="card chart-card">
+          <div class="chart-head-inline">
+            <div>
+              <h3>2. Box Plot (5 số &amp; Ngoại lai 1,5×IQR)</h3>
+              <p class="chart-sub">Bật thang Log10 để quan sát rõ thời gian xử lý bị lệch dương (Skew = 7,11)</p>
+            </div>
+            <div class="pill-group" role="group" aria-label="Chọn biến vẽ Box Plot">
+              <button type="button" class="pill-btn active js-box-mode" data-mode="res_log">Log10 (Giờ)</button>
+              <button type="button" class="pill-btn js-box-mode" data-mode="res_raw">Giờ gốc</button>
+              <button type="button" class="pill-btn js-box-mode" data-mode="prob">Xác suất P</button>
+            </div>
+          </div>
+          <div id="chart-boxplot" class="chart-body"></div>
+        </article>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Bảng 5 số Tứ phân vị, Độ lệch &amp; Ngoại lai (1,5 × IQR)</h2>
+            <p class="muted">Mean, Độ lệch chuẩn (Std), Skewness, Min (Q0), Q1, Median (Q2), Q3, Max (Q4), IQR và số điểm ngoại lai.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nhóm dữ liệu</th>
+                <th>N</th>
+                <th>Mean</th>
+                <th>Std</th>
+                <th>Skewness</th>
+                <th>Min (Q0)</th>
+                <th>Q1 (25%)</th>
+                <th>Median (Q2)</th>
+                <th>Q3 (75%)</th>
+                <th>Max (Q4)</th>
+                <th>IQR (Q3-Q1)</th>
+                <th>Ngoại lai (1,5×IQR)</th>
+              </tr>
+            </thead>
+            <tbody id="descriptive-stats-tbody">
+              <tr><td colspan="12" class="center muted">Đang tải thống kê mô tả...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="charts-grid">
+        <article class="card chart-card">
+          <h3>3. Chuyển tuyến (Reassignment Count) &amp; Tỷ lệ trễ SLA</h3>
+          <p class="chart-sub">Ticket chuyển tuyến từ 2 lần trở lên có tỷ lệ trễ tăng mạnh</p>
+          <div id="chart-reassignment" class="chart-body"></div>
+        </article>
+
+        <article class="card chart-card">
+          <h3>4. Tương quan tuyến tính Pearson (r) với Trễ SLA</h3>
+          <p class="chart-sub">Phân tách biến đầu vào t=0 (open_month, open_hour) và biến phát sinh trong quy trình (reassignment)</p>
+          <div id="chart-correlation" class="chart-body"></div>
+        </article>
+      </section>
+    </div>
+
+    <!-- ====================================================================
+         TAB 4: DỰ ĐOÁN TICKET MỚI & BẢNG CẢNH BÁO
+         ==================================================================== -->
+    <div class="tab-panel" data-tab="operations">
+      <section id="simulator-section" class="card sim-section">
+        <div class="section-head">
+          <div>
+            <h2>Mô phỏng chấm điểm rủi ro khi mở ticket mới (t=0)</h2>
+            <p class="muted">Chọn 9 thông tin đầu vào lúc mở ticket (hoặc bấm "Mô phỏng t=0" từ bảng bên dưới) để xem xác suất trễ SLA và đóng góp log-odds.</p>
+          </div>
+          <span id="sim-source-note" class="badge badge-blue" hidden></span>
+        </div>
+
+        <div class="sim-layout">
+          <form id="predict-form" class="sim-form">
+            <div class="form-grid">
+              <label for="sim-category">
+                Category
+                <select name="category" id="sim-category">
+                  {% for v in options.categories %}
+                  <option value="{{ v }}" {% if v == 'Category 34' %}selected{% endif %}>{{ v }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+
+              <label for="sim-subcategory">
+                Subcategory
+                <select name="subcategory" id="sim-subcategory">
+                  {% for v in options.subcategories %}
+                  <option value="{{ v }}" {% if v == 'Subcategory 112' %}selected{% endif %}>{{ v }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+
+              <label for="sim-symptom">
+                Triệu chứng (u_symptom)
+                <select name="u_symptom" id="sim-symptom">
+                  {% for v in options.symptoms %}
+                  <option value="{{ v }}" {% if v == 'Symptom 134' %}selected{% endif %}>{{ v }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+
+              <label for="sim-priority">
+                Priority ban đầu
+                <select name="priority" id="sim-priority">
+                  {% for v in options.priorities %}
+                  <option value="{{ v }}" {% if v == '3 - Moderate' %}selected{% endif %}>{{ v }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+
+              <label for="sim-contact">
+                Kênh tiếp nhận (contact_type)
+                <select name="contact_type" id="sim-contact">
+                  {% for v in options.contact_types %}
+                  <option value="{{ v }}" {% if v == 'Phone' %}selected{% endif %}>{{ v }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+
+              <label for="sim-location">
+                Vị trí (location)
+                <select name="location" id="sim-location">
+                  {% for v in options.locations %}
+                  <option value="{{ v }}" {% if v == 'Location 161' %}selected{% endif %}>{{ v }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+
+              <label for="sim-hour">
+                Giờ mở (0–23)
+                <input type="number" id="sim-hour" name="open_hour" min="0" max="23" value="15">
+              </label>
+
+              <label for="sim-dow">
+                Thứ trong tuần
+                <select name="open_dayofweek" id="sim-dow">
+                  <option value="0">Thứ Hai (0)</option>
+                  <option value="1" selected>Thứ Ba (1)</option>
+                  <option value="2">Thứ Tư (2)</option>
+                  <option value="3">Thứ Năm (3)</option>
+                  <option value="4">Thứ Sáu (4)</option>
+                  <option value="5">Thứ Bảy (5)</option>
+                  <option value="6">Chủ Nhật (6)</option>
+                </select>
+              </label>
+
+              <label for="sim-month">
+                Tháng mở (1–12)
+                <input type="number" id="sim-month" name="open_month" min="1" max="12" value="3">
+              </label>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">Dự đoán nguy cơ SLA</button>
+              <button type="button" id="btn-sim-intervene" class="btn btn-outline btn-sm">Thử chuẩn hóa Triệu chứng t=0 ({{ options.top_known_symptom }})</button>
+              <button type="button" id="btn-preset-high" class="btn btn-outline btn-sm">Mẫu Moderate Nguy cơ cao (~88%)</button>
+              <button type="button" id="btn-preset-safe" class="btn btn-outline btn-sm">Mẫu Moderate An toàn (~8%)</button>
+            </div>
+          </form>
+
+          <div id="predict-result" class="sim-result">
+            <span class="muted">Xác suất vi phạm SLA dự đoán: P(Y=1|X)</span>
+            <div class="sim-prob-row">
+              <div id="sim-prob-value" class="sim-prob-big">--%</div>
+              <span id="sim-tier-badge" class="badge">--</span>
+            </div>
+            <div id="sim-formula" class="sim-formula muted"></div>
+            <p id="sim-recommendation" class="sim-rec">Nhấn "Dự đoán nguy cơ SLA" để xem kết quả.</p>
+            <div id="sim-compare-box" class="sim-compare-box" hidden></div>
+            <h4>Các yếu tố chính dẫn đến dự đoán (Log-odds):</h4>
+            <div id="sim-drivers" class="drivers-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="watchlist-section" class="card watchlist-section">
+        <div class="section-head">
+          <div>
+            <h2>Danh sách ticket cảnh báo sớm &amp; Ghi nhận xử lý</h2>
+            <p class="muted">Lọc ticket trên tập test để xem xác suất trễ, so với kết quả SLA thực tế và lưu quyết định điều phối.</p>
+          </div>
+          <span id="table-count-info" class="badge badge-neutral">Đang tải...</span>
+        </div>
+
+        <div class="filters-grid">
+          <div class="filter-field">
+            <label for="filter-search">Tìm kiếm mã / danh mục</label>
+            <input type="text" id="filter-search" placeholder="VD: INC0002295, Subcategory...">
+          </div>
+          <div class="filter-field">
+            <label for="filter-tier">Mức cảnh báo</label>
+            <select id="filter-tier">
+              <option value="ALL">Tất cả mức cảnh báo</option>
+              <option value="DO">Cảnh báo Đỏ</option>
+              <option value="VANG">Cảnh báo Vàng</option>
+              <option value="XANH">Bình thường (Xanh)</option>
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="filter-priority">Priority</label>
+            <select id="filter-priority">
+              <option value="ALL">Tất cả Priority</option>
+              {% for v in options.priorities %}
+              <option value="{{ v }}">{{ v }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="filter-contact">Kênh tiếp nhận</label>
+            <select id="filter-contact">
+              <option value="ALL">Tất cả Kênh tiếp nhận</option>
+              {% for v in options.contact_types %}
+              <option value="{{ v }}">{{ v }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="filter-category">Category</label>
+            <select id="filter-category">
+              <option value="ALL">Tất cả Category</option>
+              {% for v in options.categories %}
+              <option value="{{ v }}">{{ v }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="filter-band">Khoảng rủi ro P</label>
+            <select id="filter-band">
+              <option value="ALL">Tất cả khoảng rủi ro P</option>
+              <option value="moderate_focus">Vùng trọng tâm 55% – 89%</option>
+              <option value="yellow_band">Vùng theo dõi Vàng (35% – 55%)</option>
+              <option value="extreme">Rủi ro cực cao (≥ 90%)</option>
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="filter-sort">Sắp xếp theo</label>
+            <select id="filter-sort">
+              <option value="moderate_prob_desc" selected>Nhóm 3 - Moderate rủi ro cao trước</option>
+              <option value="prob_desc">Xác suất cao → thấp (tất cả)</option>
+              <option value="prob_asc">Xác suất thấp → cao</option>
+              <option value="reassignment_desc">Chuyển tuyến nhiều nhất (hậu kiểm)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mã Ticket</th>
+                <th>Priority</th>
+                <th>Danh mục &amp; Triệu chứng</th>
+                <th>Kênh &amp; Giờ mở</th>
+                <th>Xác suất rủi ro</th>
+                <th>Cảnh báo</th>
+                <th>Vận hành thực tế</th>
+                <th>Kết quả SLA</th>
+                <th>Quyết định quản lý</th>
+              </tr>
+            </thead>
+            <tbody id="tickets-tbody">
+              <tr><td colspan="9" class="center muted">Đang tải danh sách ticket...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pagination-bar">
+          <button type="button" id="btn-prev-page" class="btn btn-outline btn-sm">← Trang trước</button>
+          <span id="page-indicator" class="muted">Trang 1 / 1</span>
+          <button type="button" id="btn-next-page" class="btn btn-outline btn-sm">Trang sau →</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- ====================================================================
+         TAB 5: KIỂM CHỨNG MÔ HÌNH & DỮ LIỆU GỐC
+         ==================================================================== -->
+    <div class="tab-panel" data-tab="verification" id="verification-section">
+      <section class="charts-grid">
+        <article class="card">
+          <h3>Phát biểu bài toán &amp; Thông số mô hình</h3>
+          <div id="verify-model-proof" class="verify-box muted">Đang tải...</div>
+        </article>
+
+        <article class="card">
+          <h3>Kiểm chứng dữ liệu, Anti-Leakage &amp; Giới hạn</h3>
+          <div id="verify-data-gov" class="verify-box muted">Đang tải...</div>
+        </article>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Đối chiếu 3 thuật toán trên cùng tập chia 80/20 (19.934 Train / 4.984 Test)</h2>
+            <p class="muted">So sánh Logistic Regression với Decision Tree và Random Forest về độ chính xác và khả năng giải trình.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Thuật toán &amp; Cấu hình thực tế</th>
+                <th>ROC-AUC</th>
+                <th>Acc (@0.50)</th>
+                <th>F1 (@0.50)</th>
+                <th>Recall (@0.35)</th>
+                <th>F1 (@0.35)</th>
+                <th>Thời gian fit</th>
+                <th>Giải trình &amp; Lý do lựa chọn</th>
+              </tr>
+            </thead>
+            <tbody id="model-comparison-tbody">
+              <tr><td colspan="8" class="center muted">Đang tải bảng đối chiếu mô hình...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>9 đặc trưng đầu vào (Feature Selection tại t=0)</h2>
+            <p class="muted">Chỉ giữ các biến có sẵn ngay lúc mở ticket; loại bỏ toàn bộ biến hậu kiểm phát sinh sau khi đóng.</p>
+          </div>
+        </div>
+        <div id="feature-rationale-list" class="rationale-grid"></div>
+      </section>
+
+      <section class="card" id="data-preview-section">
+        <div class="section-head">
+          <div>
+            <h2>Xem trực tiếp Dữ liệu sạch 10 cột (Slide 4), 18 cột ghép Raw &amp; 36 cột gốc</h2>
+            <p id="preview-shape-info" class="muted">Đang tải thông tin bảng dữ liệu...</p>
+          </div>
+          <div class="pill-group" role="group" aria-label="Chọn bảng dữ liệu hiển thị">
+            <button type="button" class="pill-btn active js-data-source" data-source="model10">Dữ liệu sạch (10 cột - Slide 4)</button>
+            <button type="button" class="pill-btn js-data-source" data-source="clean">Ghép vận hành từ Raw (18 cột)</button>
+            <button type="button" class="pill-btn js-data-source" data-source="raw">Dữ liệu gốc thô (36 cột)</button>
+          </div>
+        </div>
+
+        <div class="preview-toolbar">
+          <div class="filter-field preview-search-field">
+            <label for="preview-search">Tìm theo mã ticket (VD: INC0000045)</label>
+            <input type="text" id="preview-search" placeholder="Nhập mã ticket để kiểm tra vòng đời gốc...">
+          </div>
+          <button type="button" id="btn-preview-load" class="btn btn-primary btn-sm">Tải bảng dữ liệu</button>
+        </div>
+
+        <div class="table-wrap preview-table-wrap">
+          <table id="data-preview-table">
+            <thead id="preview-thead"></thead>
+            <tbody id="preview-tbody">
+              <tr><td class="center muted">Đang tải mẫu dữ liệu...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    window.DASHBOARD_CONFIG = {
+      actions: {{ options.actions | tojson }},
+      categorySubcats: {{ options.category_subcats | tojson }},
+      topKnownSymptom: {{ options.top_known_symptom | tojson }},
+      defaultRedThr: {{ options.default_red_thr }},
+      defaultYellowThr: {{ options.default_yellow_thr }},
+      defaultCapacityLimit: {{ options.default_capacity_limit }},
+      defaultBudgetMillion: {{ options.default_budget_million }},
+      defaultEffectPct: {{ options.default_effect_pct }}
+    };
+  </script>
+  <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+</body>
+</html>
