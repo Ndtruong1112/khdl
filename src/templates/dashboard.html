@@ -330,6 +330,51 @@
           <div id="chart-correlation" class="chart-body"></div>
         </article>
       </section>
+
+      <section class="charts-grid">
+        <article class="card chart-card">
+          <h3>5. Phân phối thời gian xử lý &amp; Giờ mở ticket</h3>
+          <p class="chart-sub">Thời gian xử lý lệch dương mạnh (Skew = 7,11) — lý do chọn phân lớp nhị phân thay vì hồi quy trực tiếp</p>
+          <img src="/figures/eda_distribution.png" alt="Biểu đồ phân phối dữ liệu EDA" style="width:100%; height:auto; border-radius:4px;">
+        </article>
+
+        <article class="card chart-card">
+          <h3>6. Tỷ lệ trễ SLA theo Kênh tiếp nhận &amp; Top 8 Category</h3>
+          <p class="chart-sub">Kênh Email (63,9%) và Self-service (43,5%) cùng nhóm Category 46/23 có tỷ lệ trễ cao nhất</p>
+          <img src="/figures/eda_delay_by_category.png" alt="Tỷ lệ trễ SLA theo nhóm" style="width:100%; height:auto; border-radius:4px;">
+        </article>
+      </section>
+
+      <section class="charts-grid">
+        <article class="card chart-card">
+          <h3>7. Ma trận tương quan Pearson Heatmap</h3>
+          <p class="chart-sub">Đối chiếu toàn diện biến t=0 (Q1, kênh, triệu chứng) và biến hậu kiểm</p>
+          <img src="/figures/eda_correlation_heatmap.png" alt="Ma trận tương quan Pearson Heatmap" style="width:100%; height:auto; border-radius:4px;">
+        </article>
+
+        <article class="card">
+          <h3>8. Đối chiếu EDA: Giai đoạn gốc (&lt; 01/05/2016) vs Mới (≥ 01/05/2016)</h3>
+          <p class="chart-sub">Thống kê từ <code>reports/eda_summary.csv</code> kiểm tra dịch chuyển phân phối giữa 2 giai đoạn</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Giai đoạn</th>
+                  <th>Biến</th>
+                  <th>N</th>
+                  <th>Mean</th>
+                  <th>Median</th>
+                  <th>IQR</th>
+                  <th>Skew</th>
+                </tr>
+              </thead>
+              <tbody id="eda-stage-tbody">
+                <tr><td colspan="7" class="center muted">Đang tải bảng đối chiếu EDA...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </section>
     </div>
 
     <!-- ====================================================================
@@ -590,6 +635,46 @@
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Kiểm chứng 2 giai đoạn theo thời gian: Test 20% nội bộ → Dữ liệu mới phát sinh (≥ 01/05/2016)</h2>
+            <p id="two-step-subtitle" class="muted">Đang tải kết quả 5-Fold CV, Test nội bộ và kiểm thử tương lai...</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mô hình</th>
+                <th>5-Fold CV (Train 80%)</th>
+                <th>Bước 1: Test 20% AUC / PR</th>
+                <th>Bước 2: Dữ liệu mới AUC / PR</th>
+                <th>Pred TB vs Thực tế (Mới)</th>
+                <th>Mới @0.25 (Rec / F1 / Cờ%)</th>
+              </tr>
+            </thead>
+            <tbody id="two-step-tbody">
+              <tr><td colspan="6" class="center muted">Đang tải bảng kiểm chứng 2 giai đoạn...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="charts-grid">
+        <article class="card chart-card">
+          <h3>Đường cong ROC 2 giai đoạn (Test 20% vs Dữ liệu mới)</h3>
+          <p class="chart-sub">Logistic Regression giữ hạng ổn định nhất khi tỷ lệ trễ dịch chuyển từ 42,8% xuống 22,9%</p>
+          <img src="/figures/roc_comparison.png" alt="So sánh ROC 2 giai đoạn" style="width:100%; height:auto; border-radius:4px;">
+        </article>
+
+        <article class="card chart-card">
+          <h3>Top 10 đặc trưng quan trọng (Random Forest MDI)</h3>
+          <p class="chart-sub">Đối chiếu chéo mức độ chi phối đặc trưng với hệ số Beta của Logistic Regression</p>
+          <img src="/figures/feature_importance.png" alt="Top 10 Feature Importance" style="width:100%; height:auto; border-radius:4px;">
+        </article>
       </section>
 
       <section class="card">

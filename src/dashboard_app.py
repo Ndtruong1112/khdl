@@ -4,7 +4,7 @@ DASHBOARD HỖ TRỢ RA QUYẾT ĐỊNH QUẢN LÝ & CẢNH BÁO SỚM VI PHẠM
 Chạy lệnh: python src/dashboard_app.py (hoặc python -m src.dashboard_app)
 Mở trình duyệt: http://127.0.0.1:5000
 
-Ghi chú bảo trì (dành cho sinh viên khi cần sửa nhanh):
+Ghi chú bảo trì:
 - Đổi ngưỡng cảnh báo mặc định: sửa DEFAULT_RED_THR, DEFAULT_YELLOW_THR bên dưới.
 - Đổi tham số kịch bản mặc định: sửa DEFAULT_CAPACITY_LIMIT, DEFAULT_BUDGET_MILLION, DEFAULT_EFFECT_PCT.
 - Đổi cổng chạy web: sửa HOST, PORT bên dưới.
@@ -12,10 +12,11 @@ Ghi chú bảo trì (dành cho sinh viên khi cần sửa nhanh):
 """
 
 import io
+import json
 import os
 import numpy as np
 import pandas as pd
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request, send_from_directory
 from sklearn.metrics import (
     accuracy_score,
     confusion_matrix,
@@ -35,11 +36,20 @@ try:
         compare_candidate_models,
         compute_descriptive_stats,
         evaluate_time_split,
+        evaluate_two_step_chronological,
         evaluate_what_if_scenarios,
         format_feature_label,
         load_and_train_model,
     )
-    from src.paths import CLEAN_DATA_PATH, RAW_DATA_PATH, STATIC_DIR, TEMPLATES_DIR
+    from src.paths import (
+        CLEAN_DATA_PATH,
+        EDA_SUMMARY_CSV_PATH,
+        EVAL_METRICS_JSON_PATH,
+        FIGURES_DIR,
+        RAW_DATA_PATH,
+        STATIC_DIR,
+        TEMPLATES_DIR,
+    )
 except ImportError:
     from du_bao_sla_logistic_regression import (
         CAT_COLS,
@@ -50,14 +60,23 @@ except ImportError:
         compare_candidate_models,
         compute_descriptive_stats,
         evaluate_time_split,
+        evaluate_two_step_chronological,
         evaluate_what_if_scenarios,
         format_feature_label,
         load_and_train_model,
     )
-    from paths import CLEAN_DATA_PATH, RAW_DATA_PATH, STATIC_DIR, TEMPLATES_DIR
+    from paths import (
+        CLEAN_DATA_PATH,
+        EDA_SUMMARY_CSV_PATH,
+        EVAL_METRICS_JSON_PATH,
+        FIGURES_DIR,
+        RAW_DATA_PATH,
+        STATIC_DIR,
+        TEMPLATES_DIR,
+    )
 
 # ==============================================================================
-# 1. CẤU HÌNH CHUNG (SỬA NHANH TẠI ĐÂY)
+# 1. CẤU HÌNH CHUNG
 # ==============================================================================
 DATA_PATH = str(CLEAN_DATA_PATH)
 RAW_EVENT_PATH = str(RAW_DATA_PATH)
@@ -121,7 +140,19 @@ SCENARIO_DECISION: dict = {
 
 # Tính sẵn thống kê mô tả, cặp Category->Subcategory hợp lệ & đối chiếu mô hình lúc khởi chạy
 MODEL_COMPARISON = compare_candidate_models(DF_RAW)
-TIME_SPLIT_METRICS = evaluate_time_split(DF_RAW)
+TWO_STEP_METRICS = None
+if os.path.exists(EVAL_METRICS_JSON_PATH):
+    with open(EVAL_METRICS_JSON_PATH, encoding='utf-8') as _ef:
+        _loaded_ts = json.load(_ef)
+    if 'threshold_0_25' in _loaded_ts.get('models', {}).get('logistic_regression', {}).get('future_new_data', {}):
+        TWO_STEP_METRICS = _loaded_ts
+if TWO_STEP_METRICS is None:
+    TWO_STEP_METRICS = evaluate_two_step_chronological(DF_RAW, write_outputs=True)
+TIME_SPLIT_METRICS = evaluate_time_split(DF_RAW, two_step=TWO_STEP_METRICS)
+EDA_STAGE_SUMMARY = (
+    pd.read_csv(EDA_SUMMARY_CSV_PATH).to_dict(orient='records')
+    if os.path.exists(EDA_SUMMARY_CSV_PATH) else []
+)
 TOP_KNOWN_SYMPTOM = str(DF_RAW.loc[DF_RAW['u_symptom'] != 'Unknown_Symptom', 'u_symptom'].mode()[0])
 CATEGORY_SUBCAT_MAP = {
     cat: sorted(grp['subcategory'].unique().tolist())
@@ -349,6 +380,12 @@ def recommend_action(tier: str) -> str:
 # ==============================================================================
 # 4. CÁC ROUTE GIAO DIỆN & API
 # ==============================================================================
+@app.get('/figures/<path:filename>')
+def serve_figure(filename: str):
+    """Phục vụ trực tiếp các biểu đồ PNG phân tích trong reports/figures/."""
+    return send_from_directory(str(FIGURES_DIR), filename)
+
+
 @app.get('/')
 def index():
     """Trang Dashboard chính."""
@@ -692,6 +729,7 @@ def api_descriptive():
         'stats_resolution_log': DESCRIPTIVE_CACHE['stats_resolution_log'],
         'reassignment_impact': DESCRIPTIVE_CACHE['reassignment_impact'],
         'correlations': DESCRIPTIVE_CACHE['correlations'],
+        'eda_stage_summary': EDA_STAGE_SUMMARY,
     })
 
 
@@ -723,6 +761,7 @@ def api_verification():
             'time_split': TIME_SPLIT_METRICS,
         },
         'model_comparison': MODEL_COMPARISON,
+        'two_step_validation': TWO_STEP_METRICS,
         'data_governance': {
             'source': 'UCI Machine Learning Repository — ServiceNow Incident Management Process Enriched Event Log.',
             'raw_shape': f'{RAW_EVENT_ROWS:,} sự kiện × {RAW_EVENT_COLS} cột'.replace(',', '.'),
@@ -736,10 +775,10 @@ def api_verification():
             'scope_limit': 'Lưu ý khách quan: dữ liệu tập trung T3–T5/2016 (T3 cao điểm trễ 60,1%); chỉ các ticket đã đóng mới chốt nhãn made_sla; kết quả phản ánh liên hệ lịch sử.',
         },
         'feature_rationale': [
-            {'feature': 'priority & category / subcategory', 'role': 'Mức độ cam kết SLA ban đầu và nhóm kỹ thuật (Subcategory 43 OR=5,99, Category 41 OR=3,80).'},
-            {'feature': 'u_symptom & location', 'role': 'Triệu chứng sự cố & địa điểm phát sinh (Location 232 OR=2,55; chuẩn hóa Unknown_Symptom ngay lúc tiếp nhận).'},
-            {'feature': 'contact_type', 'role': 'Kênh tiếp nhận (Self-service trễ 43,5%, Email trễ 63,9% trên toàn tập) ảnh hưởng chất lượng thông tin đầu vào.'},
-            {'feature': 'hour_sin/cos, dow_sin/cos & is_peak_q1', 'role': 'Mã hóa chu kỳ 24h & 7 ngày (tránh ép tuyến tính 23h vs 0h) + tách cờ cao điểm Q1 (T1–T3) giúp dự báo tháng 5 đạt 23,1% sát thực tế 22,5%.'},
+            {'feature': 'priority & category / subcategory', 'role': 'Mã danh nghĩa ẩn danh được One-Hot Encoding (không ép số thứ tự), giữ đúng trọng số từng nhóm rủi ro (Subcategory 43 OR=5,99, Category 41 OR=3,80).'},
+            {'feature': 'u_symptom & location', 'role': 'Triệu chứng & địa điểm ẩn danh (gom 300 symptom hiếm < 5 ca qua min_frequency=5 chống nhiễu; Location 232 OR=2,55).'},
+            {'feature': 'contact_type', 'role': 'Kênh tiếp nhận (Self-service trễ 43,5%, Email trễ 63,9% trên toàn tập) phản ánh chất lượng thông tin đầu vào.'},
+            {'feature': 'hour_sin/cos, dow_sin/cos & is_peak_q1', 'role': 'Mã hóa chu kỳ 24h & 7 ngày (23h nối 0h) + tách cờ cao điểm Q1 giúp dự báo dữ liệu mới ≥ 01/05/2016 đạt 24,3% sát thực tế 22,9%.'},
         ],
     })
 

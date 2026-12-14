@@ -1,0 +1,9 @@
+﻿feature,pearson_r,abs_r
+log10_res_hours,0.664,0.664
+is_peak_q1,0.363,0.363
+reassignment_count,0.361,0.361
+is_high_risk_cat,0.101,0.101
+is_unknown_symptom,0.07,0.07
+open_dayofweek,-0.034,0.034
+open_hour,0.034,0.034
+is_self_or_email,0.025,0.025

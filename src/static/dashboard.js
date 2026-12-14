@@ -375,8 +375,31 @@ async function loadDescriptive() {
   renderHistPolygonChart(data.hist_prob);
   renderBoxPlotChart();
   renderDescriptiveStatsTable();
+  renderEdaStageSummary(data.eda_stage_summary || []);
   renderReassignmentChart(data.reassignment_impact);
   renderCorrelationChart(data.correlations);
+}
+
+function renderEdaStageSummary(rows) {
+  const tb = $('eda-stage-tbody');
+  if (!tb) return;
+  const keep = rows.filter((r) => ['stage1_feb_apr_2016', 'stage2_may_2016_plus'].includes(r.dataset) && ['resolution_time_hours', 'reassignment_count', 'open_hour'].includes(r.feature));
+  if (keep.length === 0) {
+    tb.innerHTML = '<tr><td colspan="7" class="center muted">Chưa có dữ liệu đối chiếu.</td></tr>';
+    return;
+  }
+  const dsMap = { stage1_feb_apr_2016: 'Mẫu gốc (<01/05)', stage2_may_2016_plus: 'Mới (≥01/05)' };
+  tb.innerHTML = keep.map((r) => `
+    <tr>
+      <td><strong>${escHtml(dsMap[r.dataset] || r.dataset)}</strong></td>
+      <td><code>${escHtml(r.feature)}</code></td>
+      <td>${Number(r.count).toLocaleString('vi-VN')}</td>
+      <td>${r.mean}</td>
+      <td><strong>${r.median_50pct}</strong></td>
+      <td>${r.iqr}</td>
+      <td>${r.skewness}</td>
+    </tr>
+  `).join('');
 }
 
 function renderHistPolygonChart(bins) {
@@ -799,7 +822,7 @@ async function loadVerification() {
     <div class="verify-row"><strong>Công thức (Slide 5):</strong> <code>pᵢ = P(Yᵢ=1 | Xᵢ) = 1 / (1 + e^-(β₀ + ∑ βⱼXᵢⱼ))</code> · β₀ = <strong>${mp.intercept_beta0}</strong></div>
     <div class="verify-row"><strong>Cấu hình Pipeline chạy thực:</strong> <code>${escHtml(mp.algorithm)}</code> · solver=<code>${escHtml(mp.solver)}</code> · C=${mp.penalty_l2_C} · max_iter=${mp.max_iter} · OHE min_frequency=${mp.ohe_min_frequency} (${mp.total_encoded_features} chiều)</div>
     <div class="verify-row"><strong>Chia ngẫu nhiên 80/20:</strong> ${escHtml(mp.split)}</div>
-    <div class="verify-row"><strong>Kiểm chứng thời gian (Out-of-time):</strong> Train T1–T4 (${ts.train_n} ca) → Test T5 (${ts.test_n} ca): ROC-AUC = <strong>${ts.roc_auc}</strong> · Dự đoán TB <strong>${ts.pred_mean_pct}%</strong> vs Thực tế <strong>${ts.actual_mean_pct}%</strong></div>
+    <div class="verify-row"><strong>Kiểm chứng thời gian (Out-of-time):</strong> Mẫu gốc &lt; 01/05/2016 (Train 80% = ${ts.train_n} ca) → Dữ liệu mới ≥ 01/05/2016 (${ts.test_n} ca): ROC-AUC = <strong>${ts.roc_auc}</strong> · Dự đoán TB <strong>${ts.pred_mean_pct}%</strong> vs Thực tế <strong>${ts.actual_mean_pct}%</strong> · Chỉnh ngưỡng 0.25 đạt Recall <strong>${(ts.rec_25 * 100).toFixed(1)}%</strong> (F1=${ts.f1_25})</div>
   `;
 
   const dg = d.data_governance;
@@ -830,6 +853,31 @@ async function loadVerification() {
       <span>${escHtml(item.role)}</span>
     </div>
   `).join('');
+
+  const tsVal = d.two_step_validation;
+  if (tsVal && $('two-step-tbody')) {
+    const s1 = tsVal.stage1_dataset || {};
+    const s2 = tsVal.stage2_dataset || {};
+    if ($('two-step-subtitle')) {
+      $('two-step-subtitle').textContent = `Giai đoạn 1: ${s1.period} (${s1.total_n} ca, trễ ${s1.delayed_rate_pct}%) → Giai đoạn 2: ${s2.period} (${s2.total_n} ca, trễ ${s2.delayed_rate_pct}%)`;
+    }
+    $('two-step-tbody').innerHTML = Object.entries(tsVal.models || {}).map(([key, m]) => {
+      const i20 = m.internal_test_20pct;
+      const fut = m.future_new_data;
+      const t25 = fut.threshold_0_25 || {};
+      const isLr = key === 'logistic_regression';
+      return `
+        <tr class="${isLr ? 'row-selected' : ''}">
+          <td><strong>${escHtml(m.label)}</strong></td>
+          <td>${m.cv_5fold_roc_auc_mean.toFixed(4)} ± ${m.cv_5fold_roc_auc_std.toFixed(4)}</td>
+          <td><strong>${i20.roc_auc.toFixed(4)}</strong> / ${i20.pr_auc.toFixed(4)}</td>
+          <td><strong>${fut.roc_auc.toFixed(4)}</strong> / ${fut.pr_auc.toFixed(4)}</td>
+          <td>${(fut.mean_predicted_prob * 100).toFixed(1)}% vs ${(fut.delayed_ratio * 100).toFixed(1)}%</td>
+          <td>Rec ${(t25.recall * 100).toFixed(1)}% · F1 ${t25.f1.toFixed(4)} · Cờ ${t25.flagged_pct}%</td>
+        </tr>
+      `;
+    }).join('');
+  }
 }
 
 async function loadDataPreview() {

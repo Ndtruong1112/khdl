@@ -7,7 +7,9 @@ Sinh viên: Nguyễn Duy Trường - MSV: 24110276
 Thuật toán chính: Logistic Regression (C=0.3, mã hóa thời gian chu kỳ sin/cos + cao điểm T1-T3)
 """
 
+import json
 import time
+from pathlib import Path
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -16,6 +18,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
+    average_precision_score,
     classification_report,
     confusion_matrix,
     f1_score,
@@ -24,19 +27,40 @@ from sklearn.metrics import (
     roc_auc_score,
     roc_curve,
 )
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeClassifier
 
 try:
-    from src.paths import CLEAN_DATA_PATH, FIGURES_DIR, RAW_DATA_PATH, WATCHLIST_CSV_PATH
+    from src.paths import (
+        CLEAN_DATA_PATH,
+        EDA_CORR_CSV_PATH,
+        EDA_SUMMARY_CSV_PATH,
+        EVAL_METRICS_JSON_PATH,
+        FEATURE_IMPORTANCE_CSV_PATH,
+        FIGURES_DIR,
+        RAW_DATA_PATH,
+        WATCHLIST_CSV_PATH,
+    )
 except ImportError:
-    from paths import CLEAN_DATA_PATH, FIGURES_DIR, RAW_DATA_PATH, WATCHLIST_CSV_PATH
+    from paths import (
+        CLEAN_DATA_PATH,
+        EDA_CORR_CSV_PATH,
+        EDA_SUMMARY_CSV_PATH,
+        EVAL_METRICS_JSON_PATH,
+        FEATURE_IMPORTANCE_CSV_PATH,
+        FIGURES_DIR,
+        RAW_DATA_PATH,
+        WATCHLIST_CSV_PATH,
+    )
 
 plt.rcParams['font.sans-serif'] = ['Arial', 'Segoe UI', 'DejaVu Sans']
 plt.rcParams['axes.unicode_minus'] = False
 
+# ==============================================================================
+# KHỐI 1: CẤU HÌNH ĐẶC TRƯNG ĐẦU VÀO (t = 0) & NHÃN TIẾNG VIỆT
+# ==============================================================================
 CAT_COLS = ['category', 'subcategory', 'u_symptom', 'priority', 'contact_type', 'location']
 RAW_TIME_COLS = ['open_hour', 'open_dayofweek', 'open_month']
 NUM_COLS = ['hour_sin', 'hour_cos', 'dow_sin', 'dow_cos', 'is_peak_q1']
@@ -67,6 +91,9 @@ TIME_LABELS = {
 }
 
 
+# ==============================================================================
+# KHỐI 2: BIẾN ĐỔI CHU KỲ THỜI GIAN & XÂY DỰNG PIPELINE (OHE + SCALER + MODEL)
+# ==============================================================================
 def add_time_features(df: pd.DataFrame) -> pd.DataFrame:
     """Chuyển đổi giờ/thứ thành đặc trưng chu kỳ sin/cos và tách cờ cao điểm Q1 (tháng <= 3)."""
     out = df.copy()
@@ -118,6 +145,9 @@ def evaluate_at_threshold(y_true: pd.Series, y_prob: np.ndarray, threshold: floa
     }
 
 
+# ==============================================================================
+# KHỐI 3: VẼ CÁC BIỂU ĐỒ BÁO CÁO CHÍNH (PRIORITY, ROC, BETA, PHÂN TẦNG)
+# ==============================================================================
 def plot_priority_paradox(df: pd.DataFrame, out_path: str = str(FIGURES_DIR / 'chart1_priority_paradox.png')) -> None:
     """Vẽ biểu đồ nghịch lý phân loại Priority từ toàn bộ tập dữ liệu đã làm sạch."""
     priority_order = ['1 - Critical', '2 - High', '3 - Moderate', '4 - Low']
@@ -298,6 +328,9 @@ def plot_operational_tiers(watchlist: pd.DataFrame, out_path: str = str(FIGURES_
     plt.close(fig)
 
 
+# ==============================================================================
+# KHỐI 4: PHÂN TẦNG CẢNH BÁO SỚM & NẠP DỮ LIỆU HUẤN LUYỆN (80/20 + GHÉP HẬU KIỂM)
+# ==============================================================================
 def assign_tier(probs: pd.Series | np.ndarray, red_thr: float = 0.55, yellow_thr: float = 0.35) -> np.ndarray:
     """Phân tầng cảnh báo Đỏ / Vàng / Xanh theo ngưỡng xác suất."""
     return np.where(
@@ -446,35 +479,390 @@ def load_and_train_model(
     }
 
 
-def evaluate_time_split(df_raw: pd.DataFrame) -> dict:
-    """Kiểm chứng theo thời gian thực: Train Tháng 1–4, Test dự báo tương lai Tháng 5 (out-of-time)."""
-    df_feat = add_time_features(df_raw)
-    tr_mask = df_raw['open_month'].isin([1, 2, 3, 4])
-    te_mask = df_raw['open_month'] == 5
+# ==============================================================================
+# KHỐI 5: KIỂM CHỨNG 2 GIAI ĐOẠN THEO THỜI GIAN (OUT-OF-TIME MỐC 01/05/2016)
+# ==============================================================================
+def _load_opened_datetimes(raw_path: str = str(RAW_DATA_PATH)) -> pd.Series | None:
+    """Đọc mốc thời gian mở ticket (`opened_at`) duy nhất theo từng mã sự cố từ file gốc."""
+    if not raw_path or not pd.io.common.file_exists(str(raw_path)):
+        return None
+    raw = pd.read_csv(raw_path, usecols=['number', 'opened_at'], low_memory=False)
+    first_opened = raw.groupby('number', sort=False)['opened_at'].first().reset_index(drop=True)
+    return pd.to_datetime(first_opened, format='%d/%m/%Y %H:%M', errors='coerce')
 
-    X_tr = df_feat.loc[tr_mask, CAT_COLS + NUM_COLS]
-    y_tr = df_raw.loc[tr_mask, 'sla_violation']
-    X_te = df_feat.loc[te_mask, CAT_COLS + NUM_COLS]
-    y_te = df_raw.loc[te_mask, 'sla_violation']
 
-    model = build_model_pipeline(LogisticRegression(C=0.3, max_iter=1000, random_state=42))
-    model.fit(X_tr, y_tr)
-    prob = model.predict_proba(X_te)[:, 1]
-    m35 = evaluate_at_threshold(y_te, prob, 0.35)
-    m50 = evaluate_at_threshold(y_te, prob, 0.50)
+def _compute_split_eval(y_true: pd.Series, probs: np.ndarray) -> dict:
+    """Tính ROC-AUC, PR-AUC và các chỉ số phân loại tại ngưỡng 0.50, 0.35 và 0.25 (thích ứng Label Shift)."""
+    def at_thr(thr: float) -> dict:
+        pred = (probs >= thr).astype(int)
+        return {
+            'threshold': thr,
+            'accuracy': round(float(accuracy_score(y_true, pred)), 4),
+            'precision': round(float(precision_score(y_true, pred, zero_division=0)), 4),
+            'recall': round(float(recall_score(y_true, pred, zero_division=0)), 4),
+            'f1': round(float(f1_score(y_true, pred, zero_division=0)), 4),
+            'flagged_pct': round(float(pred.mean() * 100.0), 1),
+            'confusion_matrix': confusion_matrix(y_true, pred).tolist(),
+        }
 
     return {
-        'train_n': int(tr_mask.sum()),
-        'test_n': int(te_mask.sum()),
-        'roc_auc': round(float(roc_auc_score(y_te, prob)), 4),
-        'pred_mean_pct': round(float(prob.mean() * 100.0), 1),
-        'actual_mean_pct': round(float(y_te.mean() * 100.0), 1),
-        'acc_50': round(float(m50['accuracy']), 4),
-        'rec_35': round(float(m35['recall']), 4),
-        'f1_35': round(float(m35['f1']), 4),
+        'num_records': int(len(y_true)),
+        'delayed_count': int(y_true.sum()),
+        'delayed_ratio': round(float(y_true.mean()), 4),
+        'roc_auc': round(float(roc_auc_score(y_true, probs)), 4),
+        'pr_auc': round(float(average_precision_score(y_true, probs)), 4),
+        'mean_predicted_prob': round(float(probs.mean()), 4),
+        'threshold_0_50': at_thr(0.50),
+        'threshold_0_35': at_thr(0.35),
+        'threshold_0_25': at_thr(0.25),
     }
 
 
+def evaluate_two_step_chronological(
+    df_raw: pd.DataFrame,
+    opened_dt: pd.Series | None = None,
+    cutoff: str = '2016-05-01',
+    write_outputs: bool = True,
+) -> dict:
+    """Kiểm chứng 2 giai đoạn theo thời gian thực:
+    - Bước 1: Dữ liệu giai đoạn gốc (< 01/05/2016) tách 80% Train (kèm 5-Fold CV) / 20% Test nội bộ.
+    - Bước 2: Áp dụng trực tiếp lên dữ liệu mới phát sinh về sau (>= 01/05/2016) cho cả 3 mô hình.
+    """
+    if opened_dt is None:
+        opened_dt = _load_opened_datetimes()
+    if opened_dt is not None and len(opened_dt) == len(df_raw):
+        old_mask = (opened_dt < pd.Timestamp(cutoff)).to_numpy()
+    else:
+        old_mask = df_raw['open_month'].isin([1, 2, 3, 4]).to_numpy()
+    new_mask = ~old_mask
+
+    df_feat = add_time_features(df_raw)
+    X_all = df_feat[CAT_COLS + NUM_COLS]
+    y_all = df_raw['sla_violation']
+
+    X_old, y_old = X_all[old_mask], y_all[old_mask]
+    X_new, y_new = X_all[new_mask], y_all[new_mask]
+
+    X_train, X_test20, y_train, y_test20 = train_test_split(
+        X_old, y_old, test_size=0.20, random_state=42, stratify=y_old
+    )
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+
+    candidates = [
+        ('logistic_regression', 'Logistic Regression (C=0.3)', LogisticRegression(C=0.3, max_iter=1000, random_state=42), '-'),
+        ('random_forest', 'Random Forest (100 cây)', RandomForestClassifier(n_estimators=100, max_depth=15, random_state=42, n_jobs=-1), '--'),
+        ('decision_tree', 'Decision Tree (depth=10)', DecisionTreeClassifier(criterion='gini', max_depth=10, random_state=42), '-.'),
+    ]
+
+    models_out = {}
+    roc_holdout, roc_new = [], []
+    rf_pipe = None
+    for key, label, clf, style in candidates:
+        pipe = build_model_pipeline(clf)
+        cv_scores = cross_val_score(pipe, X_train, y_train, cv=cv, scoring='roc_auc')
+        pipe.fit(X_train, y_train)
+        p20 = pipe.predict_proba(X_test20)[:, 1]
+        pnew = pipe.predict_proba(X_new)[:, 1]
+        roc_holdout.append((label, p20, style))
+        roc_new.append((label, pnew, style))
+        if key == 'random_forest':
+            rf_pipe = pipe
+
+        models_out[key] = {
+            'label': label,
+            'cv_5fold_roc_auc_mean': round(float(cv_scores.mean()), 4),
+            'cv_5fold_roc_auc_std': round(float(cv_scores.std()), 4),
+            'internal_test_20pct': _compute_split_eval(y_test20, p20),
+            'future_new_data': _compute_split_eval(y_new, pnew),
+        }
+
+    # Feature importance MDI từ Random Forest trên tập Train giai đoạn 1
+    ohe_names = list(rf_pipe.named_steps['prep'].named_transformers_['cat'].get_feature_names_out(CAT_COLS))
+    feat_names = ohe_names + NUM_COLS
+    importances = pd.Series(rf_pipe.named_steps['clf'].feature_importances_, index=feat_names).sort_values(ascending=False)
+    imp_df = pd.DataFrame({
+        'feature': importances.index,
+        'label': [format_feature_label(f) for f in importances.index],
+        'importance': np.round(importances.values, 6),
+        'importance_pct': np.round(importances.values * 100.0, 2),
+    })
+
+    result = {
+        'cutoff_date': cutoff,
+        'stage1_dataset': {
+            'period': 'T2–T4/2016 (< 01/05/2016)',
+            'total_n': int(len(X_old)),
+            'train_80_n': int(len(X_train)),
+            'test_20_n': int(len(X_test20)),
+            'delayed_rate_pct': round(float(y_old.mean() * 100.0), 2),
+        },
+        'stage2_dataset': {
+            'period': 'Dữ liệu mới (>= 01/05/2016)',
+            'total_n': int(len(X_new)),
+            'delayed_count': int(y_new.sum()),
+            'delayed_rate_pct': round(float(y_new.mean() * 100.0), 2),
+        },
+        'models': models_out,
+        'top_rf_importance': imp_df.head(10).to_dict(orient='records'),
+    }
+
+    if write_outputs:
+        Path(EVAL_METRICS_JSON_PATH).parent.mkdir(parents=True, exist_ok=True)
+        with open(EVAL_METRICS_JSON_PATH, 'w', encoding='utf-8') as f:
+            json.dump(result, f, ensure_ascii=False, indent=2)
+        imp_df.to_csv(FEATURE_IMPORTANCE_CSV_PATH, index=False, encoding='utf-8-sig')
+        plot_roc_two_step_comparison(y_test20, roc_holdout, y_new, roc_new)
+        plot_rf_feature_importance(imp_df)
+
+    return result
+
+
+def plot_roc_two_step_comparison(
+    y_test20: pd.Series,
+    roc_holdout: list,
+    y_new: pd.Series,
+    roc_new: list,
+    out_path: str = str(FIGURES_DIR / 'roc_comparison.png'),
+) -> None:
+    """Vẽ đối chiếu đường cong ROC 2 giai đoạn: 20% Test nội bộ vs Dữ liệu mới tương lai."""
+    palette = {'Logistic Regression (C=0.3)': '#1D5D8F', 'Random Forest (100 cây)': '#D68910', 'Decision Tree (depth=10)': '#7F8C8D'}
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.4), dpi=180)
+    fig.suptitle(
+        'Kiểm chứng 2 giai đoạn: Test nội bộ 20% (T2–T4/2016) vs Dữ liệu mới phát sinh (≥ 01/05/2016)',
+        fontsize=12.5, fontweight='bold', color='#222222', y=0.98
+    )
+
+    for ax, y_t, curves, label_prefix in [
+        (ax1, y_test20, roc_holdout, 'Bước 1: 20% Test nội bộ'),
+        (ax2, y_new, roc_new, 'Bước 2: Dữ liệu mới tương lai'),
+    ]:
+        n_str = f'{len(y_t):,}'.replace(',', '.')
+        title = f'{label_prefix} (n = {n_str}, trễ {y_t.mean()*100:.1f}%)'
+        for label, probs, style in curves:
+            fpr, tpr, _ = roc_curve(y_t, probs)
+            auc_v = roc_auc_score(y_t, probs)
+            ax.plot(fpr, tpr, linestyle=style, linewidth=2.2, color=palette.get(label, '#1D5D8F'), label=f'{label} (AUC = {auc_v:.4f})')
+        ax.plot([0, 1], [0, 1], ':', color='#888888', linewidth=1.1, label='Ngẫu nhiên (0.5000)')
+        ax.set_title(title, fontsize=10.8, fontweight='bold', pad=8)
+        ax.set_xlabel('False Positive Rate (Cảnh báo giả)', fontsize=9.8)
+        ax.set_ylabel('True Positive Rate (Recall)', fontsize=9.8)
+        ax.grid(True, alpha=0.3)
+        ax.legend(loc='lower right', fontsize=8.8, frameon=True)
+
+    plt.tight_layout(rect=[0, 0, 1, 0.93])
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=180)
+    plt.close(fig)
+
+
+def plot_rf_feature_importance(
+    imp_df: pd.DataFrame,
+    out_path: str = str(FIGURES_DIR / 'feature_importance.png'),
+) -> None:
+    """Vẽ Top 10 đặc trưng quan trọng nhất theo Random Forest MDI để đối chiếu chéo với Logistic Beta."""
+    top10 = imp_df.head(10).sort_values('importance_pct', ascending=True)
+    fig, ax = plt.subplots(figsize=(11.5, 5.4), dpi=180)
+    bars = ax.barh(top10['label'], top10['importance_pct'], color='#0F62FE', height=0.62, edgecolor='#222222', linewidth=0.6)
+    ax.set_title('Top 10 đặc trưng quan trọng nhất theo Random Forest MDI (Giai đoạn Train T2–T4/2016)', fontsize=12, fontweight='bold', pad=10)
+    ax.set_xlabel('Độ quan trọng đặc trưng MDI (%)', fontsize=10)
+    ax.set_xlim(0, float(top10['importance_pct'].max()) * 1.22)
+    ax.grid(axis='x', alpha=0.3)
+    ax.set_axisbelow(True)
+    for bar, val in zip(bars, top10['importance_pct']):
+        ax.text(val + 0.15, bar.get_y() + bar.get_height() / 2, f'{val:.2f}%', va='center', fontsize=9.2, fontweight='bold', color='#222222')
+    plt.tight_layout()
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=180)
+    plt.close(fig)
+
+
+# ==============================================================================
+# KHỐI 6: PHÂN TÍCH MÔ TẢ MỞ RỘNG (EDA SUMMARY, HISTOGRAM, HEATMAP, BOXPLOT)
+# ==============================================================================
+def run_extended_eda(df_raw: pd.DataFrame, opened_dt: pd.Series | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Chạy EDA toàn diện (so sánh Cũ vs Mới, Histogram, Tỷ lệ nhóm, Heatmap tương quan Pearson)."""
+    if opened_dt is None:
+        opened_dt = _load_opened_datetimes()
+    old_mask = (opened_dt < pd.Timestamp('2016-05-01')).to_numpy() if (opened_dt is not None and len(opened_dt) == len(df_raw)) else df_raw['open_month'].isin([1, 2, 3, 4]).to_numpy()
+
+    eda_cols = ['resolution_time_hours', 'reassignment_count', 'reopen_count', 'open_hour', 'open_dayofweek']
+    summary_rows = []
+    for ds_label, sub_df in [
+        ('all_24918', df_raw),
+        ('stage1_feb_apr_2016', df_raw[old_mask]),
+        ('stage2_may_2016_plus', df_raw[~old_mask]),
+    ]:
+        for col in eda_cols:
+            s = pd.to_numeric(sub_df[col], errors='coerce').dropna()
+            q1, med, q3 = float(s.quantile(0.25)), float(s.quantile(0.50)), float(s.quantile(0.75))
+            summary_rows.append({
+                'dataset': ds_label,
+                'feature': col,
+                'count': int(len(s)),
+                'missing': int(sub_df[col].isna().sum()),
+                'mean': round(float(s.mean()), 3),
+                'std': round(float(s.std(ddof=1)), 3),
+                'min': round(float(s.min()), 3),
+                'q1_25pct': round(q1, 3),
+                'median_50pct': round(med, 3),
+                'q3_75pct': round(q3, 3),
+                'iqr': round(q3 - q1, 3),
+                'max': round(float(s.max()), 3),
+                'skewness': round(float(s.skew()), 3),
+                'kurtosis': round(float(s.kurtosis()), 3),
+            })
+    summary_df = pd.DataFrame(summary_rows)
+    EDA_SUMMARY_CSV_PATH.parent.mkdir(parents=True, exist_ok=True)
+    summary_df.to_csv(EDA_SUMMARY_CSV_PATH, index=False, encoding='utf-8-sig')
+
+    # 1. Biểu đồ eda_distribution.png (Phân bố Log10 thời gian xử lý & Giờ mở ticket)
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.2), dpi=180)
+    fig.suptitle(f'Phân tích mô tả phân phối dữ liệu ({len(df_raw):,} ticket)'.replace(',', '.'), fontsize=12.5, fontweight='bold', y=0.98)
+
+    log_h = np.log10(df_raw['resolution_time_hours'].clip(lower=0) + 1.0)
+    ax1.hist(log_h, bins=28, color='#0F62FE', edgecolor='white', alpha=0.85)
+    ax1.axvline(np.log10(df_raw['resolution_time_hours'].median() + 1.0), color='#D68910', linestyle='-.', linewidth=2.0, label=f"Median = {df_raw['resolution_time_hours'].median():.2f}h")
+    ax1.axvline(np.log10(df_raw['resolution_time_hours'].mean() + 1.0), color='#C0392B', linestyle='--', linewidth=2.0, label=f"Mean = {df_raw['resolution_time_hours'].mean():.2f}h (Skew=7,11)")
+    ax1.set_title('Phân bố thời gian xử lý Log10(giờ + 1)', fontsize=11, fontweight='bold')
+    ax1.set_xlabel('log10(resolution_time_hours + 1)', fontsize=9.8)
+    ax1.set_ylabel('Số lượng ticket', fontsize=9.8)
+    ax1.legend(fontsize=8.8)
+    ax1.grid(alpha=0.25)
+
+    h_on = df_raw.loc[df_raw['sla_violation'] == 0, 'open_hour']
+    h_vi = df_raw.loc[df_raw['sla_violation'] == 1, 'open_hour']
+    ax2.hist([h_on, h_vi], bins=np.arange(-0.5, 24.5, 1.0), stacked=True, color=['#4BB7D5', '#C0392B'], edgecolor='white', label=['Đúng hạn (y=0)', 'Vi phạm SLA (y=1)'])
+    ax2.set_title('Phân bố giờ mở ticket (0–23h) theo trạng thái SLA', fontsize=11, fontweight='bold')
+    ax2.set_xlabel('Giờ mở ticket (open_hour)', fontsize=9.8)
+    ax2.set_ylabel('Số lượng ticket', fontsize=9.8)
+    ax2.set_xticks(range(0, 24, 2))
+    ax2.legend(fontsize=8.8)
+    ax2.grid(alpha=0.25)
+    plt.tight_layout(rect=[0, 0, 1, 0.93])
+    fig.savefig(FIGURES_DIR / 'eda_distribution.png', dpi=180)
+    plt.close(fig)
+
+    # 2. Biểu đồ eda_delay_by_category.png (Tỷ lệ trễ theo kênh tiếp nhận & Top 8 Category)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.2), dpi=180)
+    fig.suptitle('Phân tích mô tả tỷ lệ vi phạm SLA theo Kênh tiếp nhận & Nhóm sự cố', fontsize=12.5, fontweight='bold', y=0.98)
+
+    ct = (df_raw.groupby('contact_type')['sla_violation'].agg(['count', 'mean']).sort_values('mean', ascending=False))
+    bars1 = ax1.bar(ct.index, ct['mean'] * 100.0, color='#0F62FE', alpha=0.88, edgecolor='#222222', linewidth=0.7)
+    ax1.set_title('Tỷ lệ trễ SLA theo Kênh tiếp nhận (contact_type)', fontsize=10.8, fontweight='bold')
+    ax1.set_ylabel('Tỷ lệ trễ SLA (%)', fontsize=9.8)
+    ax1.set_ylim(0, 82)
+    ax1.grid(axis='y', alpha=0.3)
+    for b, (_, r) in zip(bars1, ct.iterrows()):
+        ax1.text(b.get_x() + b.get_width() / 2, b.get_height() + 1.5, f"{r['mean']*100:.1f}%\n(n={int(r['count'])})", ha='center', fontsize=8.5, fontweight='bold')
+
+    top_cats = df_raw['category'].value_counts().head(8).index
+    cat_df = df_raw[df_raw['category'].isin(top_cats)].groupby('category')['sla_violation'].agg(['count', 'mean']).sort_values('mean', ascending=True)
+    bars2 = ax2.barh(cat_df.index, cat_df['mean'] * 100.0, color='#1F618D', alpha=0.9, edgecolor='#222222', linewidth=0.7)
+    ax2.set_title('Tỷ lệ trễ SLA tại Top 8 Category có số lượng lớn nhất', fontsize=10.8, fontweight='bold')
+    ax2.set_xlabel('Tỷ lệ trễ SLA (%)', fontsize=9.8)
+    ax2.set_xlim(0, 72)
+    ax2.grid(axis='x', alpha=0.3)
+    for b, (_, r) in zip(bars2, cat_df.iterrows()):
+        ax2.text(b.get_width() + 0.8, b.get_y() + b.get_height() / 2, f"{r['mean']*100:.1f}% (n={int(r['count'])})", va='center', fontsize=8.5, fontweight='bold')
+    plt.tight_layout(rect=[0, 0, 1, 0.93])
+    fig.savefig(FIGURES_DIR / 'eda_delay_by_category.png', dpi=180)
+    plt.close(fig)
+
+    # 3. Ma trận tương quan Pearson Heatmap (t=0 features + biến hậu kiểm để đối chứng)
+    corr_df = pd.DataFrame({
+        'sla_violation': df_raw['sla_violation'],
+        'is_peak_q1': (df_raw['open_month'] <= 3).astype(int),
+        'is_self_or_email': df_raw['contact_type'].isin(['Self service', 'Email']).astype(int),
+        'is_unknown_symptom': (df_raw['u_symptom'] == 'Unknown_Symptom').astype(int),
+        'is_high_risk_cat': df_raw['category'].isin(HIGH_RISK_CATS).astype(int),
+        'open_hour': df_raw['open_hour'],
+        'open_dayofweek': df_raw['open_dayofweek'],
+        'reassignment_count': df_raw['reassignment_count'],
+        'log10_res_hours': np.log10(df_raw['resolution_time_hours'].clip(lower=0) + 1.0),
+    })
+    corr_mat = corr_df.corr().round(3)
+    target_corr = corr_mat['sla_violation'].drop('sla_violation').to_frame('pearson_r')
+    target_corr['abs_r'] = target_corr['pearson_r'].abs()
+    target_corr = target_corr.sort_values('abs_r', ascending=False).reset_index().rename(columns={'index': 'feature'})
+    target_corr.to_csv(EDA_CORR_CSV_PATH, index=False, encoding='utf-8-sig')
+
+    fig, ax = plt.subplots(figsize=(9.5, 7.2), dpi=180)
+    im = ax.imshow(corr_mat.values, cmap='coolwarm', vmin=-1.0, vmax=1.0)
+    fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04, label='Hệ số tương quan Pearson (r)')
+    labels = [
+        'sla_violation (Nhãn)', 'is_peak_q1 (T1–T3)', 'self_service/email',
+        'unknown_symptom', 'high_risk_cat', 'open_hour', 'open_dayofweek',
+        'reassignment (hậu kiểm)', 'log10_hours (hậu kiểm)',
+    ]
+    ax.set_xticks(np.arange(len(labels)))
+    ax.set_yticks(np.arange(len(labels)))
+    ax.set_xticklabels(labels, rotation=35, ha='right', fontsize=9)
+    ax.set_yticklabels(labels, fontsize=9)
+    for i in range(len(labels)):
+        for j in range(len(labels)):
+            val = corr_mat.values[i, j]
+            ax.text(j, i, f'{val:.2f}', ha='center', va='center', color=('white' if abs(val) > 0.45 else 'black'), fontsize=8.2)
+    ax.set_title('Ma trận tương quan Pearson (Đặc trưng t=0, biến hậu kiểm & nhãn SLA)', fontsize=12, fontweight='bold', pad=12)
+    plt.tight_layout()
+    fig.savefig(FIGURES_DIR / 'eda_correlation_heatmap.png', dpi=180)
+    plt.close(fig)
+
+    # 4. Box Plot thuần EDA cho thời gian xử lý Log10 (tách biệt hẳn phần mô hình, dùng cho Slide 7)
+    t_all = np.log10(df_raw['resolution_time_hours'].clip(lower=0) + 1.0)
+    t_on = np.log10(df_raw.loc[df_raw['sla_violation'] == 0, 'resolution_time_hours'].clip(lower=0) + 1.0)
+    t_vi = np.log10(df_raw.loc[df_raw['sla_violation'] == 1, 'resolution_time_hours'].clip(lower=0) + 1.0)
+    fig, ax = plt.subplots(figsize=(8.6, 5.8), dpi=180)
+    bp = ax.boxplot(
+        [t_all, t_on, t_vi],
+        tick_labels=[
+            f"Toàn tập\nMed={df_raw['resolution_time_hours'].median():.1f}h",
+            f"Đúng hạn (y=0)\nMed={df_raw.loc[df_raw['sla_violation']==0,'resolution_time_hours'].median():.2f}h",
+            f"Vi phạm SLA (y=1)\nMed={df_raw.loc[df_raw['sla_violation']==1,'resolution_time_hours'].median():.1f}h",
+        ],
+        patch_artist=True,
+        showfliers=True,
+        flierprops=dict(marker='o', markersize=2.5, alpha=0.22, markeredgecolor='#555555'),
+        medianprops=dict(color='#111111', linewidth=2.2),
+    )
+    for box, col in zip(bp['boxes'], ['#E2E8F0', '#AED6F1', '#F5B7B1']):
+        box.set_facecolor(col)
+    ax.set_title('Box Plot thời gian xử lý Log10(giờ + 1) & Ngoại lai 1,5×IQR', fontsize=12, fontweight='bold', pad=10)
+    ax.set_ylabel('log10(resolution_time_hours + 1)', fontsize=10)
+    ax.grid(axis='y', alpha=0.3)
+    plt.tight_layout()
+    fig.savefig(FIGURES_DIR / 'eda_boxplot_log10.png', dpi=180)
+    plt.close(fig)
+
+    return summary_df, target_corr
+
+
+def evaluate_time_split(df_raw: pd.DataFrame, two_step: dict | None = None) -> dict:
+    """Trích thông số kiểm chứng Out-of-time chuẩn từ mốc duy nhất 01/05/2016 (sạch hoàn toàn năm 2017)."""
+    res = two_step if two_step is not None else evaluate_two_step_chronological(df_raw, write_outputs=False)
+    s1 = res['stage1_dataset']
+    lr_fut = res['models']['logistic_regression']['future_new_data']
+    return {
+        'cutoff': res['cutoff_date'],
+        'train_n': int(s1['train_80_n']),
+        'stage1_total_n': int(s1['total_n']),
+        'test_n': int(lr_fut['num_records']),
+        'roc_auc': lr_fut['roc_auc'],
+        'pr_auc': lr_fut['pr_auc'],
+        'pred_mean_pct': round(lr_fut['mean_predicted_prob'] * 100.0, 1),
+        'actual_mean_pct': round(lr_fut['delayed_ratio'] * 100.0, 1),
+        'acc_50': lr_fut['threshold_0_50']['accuracy'],
+        'rec_35': lr_fut['threshold_0_35']['recall'],
+        'f1_35': lr_fut['threshold_0_35']['f1'],
+        'rec_25': lr_fut['threshold_0_25']['recall'],
+        'f1_25': lr_fut['threshold_0_25']['f1'],
+        'flagged_25_pct': lr_fut['threshold_0_25']['flagged_pct'],
+    }
+
+
+# ==============================================================================
+# KHỐI 7: ĐỐI CHIẾU MÔ HÌNH, KỊCH BẢN BÁN CẤU TRÚC (WHAT-IF) & HÀM MAIN
+# ==============================================================================
 def compute_descriptive_stats(values: pd.Series | np.ndarray) -> dict:
     """Tính đầy đủ bộ chỉ số thống kê mô tả: Mean, Std, Skewness, Tứ phân vị Q0..Q4, IQR và Ngoại lai 1.5*IQR."""
     series = pd.to_numeric(pd.Series(values), errors='coerce').dropna()
@@ -897,14 +1285,16 @@ def main() -> None:
     print("Phân phối biến mục tiêu sla_violation (%):")
     print((df['sla_violation'].value_counts(normalize=True) * 100).round(2))
 
-    # 2. ĐÁNH GIÁ HIỆU NĂNG MÔ HÌNH (CHIA 80/20 + KIỂM CHỨNG THEO THỜI GIAN T5)
+    # 2. ĐÁNH GIÁ HIỆU NĂNG MÔ HÌNH (CHIA 80/20 + KIỂM CHỨNG THỜI GIAN CHUẨN >= 01/05/2016)
     roc_auc = roc_auc_score(y_test, y_prob)
     res_50 = evaluate_at_threshold(y_test, y_prob, 0.50)
     res_35 = evaluate_at_threshold(y_test, y_prob, 0.35)
-    ts_res = evaluate_time_split(df_raw)
+    opened_dt = _load_opened_datetimes()
+    two_step = evaluate_two_step_chronological(df_raw, opened_dt=opened_dt, write_outputs=True)
+    ts_res = evaluate_time_split(df_raw, two_step=two_step)
 
     print("\n=== 2. KẾT QUẢ ĐÁNH GIÁ TRÊN TẬP KIỂM THỬ ===")
-    print(f"ROC-AUC (chia 80/20): {roc_auc:.4f} | Kiểm chứng thời gian (Train T1-T4 -> Test T5 n={ts_res['test_n']}): AUC={ts_res['roc_auc']:.4f}, Pred={ts_res['pred_mean_pct']}% vs Actual={ts_res['actual_mean_pct']}%")
+    print(f"ROC-AUC (chia 80/20): {roc_auc:.4f} | Out-of-time (>= 01/05/2016, n={ts_res['test_n']}): AUC={ts_res['roc_auc']:.4f}, Pred={ts_res['pred_mean_pct']}% vs Actual={ts_res['actual_mean_pct']}%, Rec@0.25={ts_res['rec_25']:.4f}")
     for res in (res_50, res_35):
         print(f"\n-- Ngưỡng {res['threshold']:.2f} --")
         print(f"Accuracy : {res['accuracy']:.4f}")
@@ -936,12 +1326,25 @@ def main() -> None:
     print(tier_summary.to_string())
     print(f"\nĐã xuất danh sách cảnh báo sớm ra file: {WATCHLIST_CSV_PATH}")
 
-    # 5. ĐỐI CHIẾU 3 THUẬT TOÁN & THỐNG KÊ MÔ TẢ & KỊCH BẢN t=0
+    # 5. ĐỐI CHIẾU 3 THUẬT TOÁN & KIỂM CHỨNG 2 GIAI ĐOẠN (80/20 NỘI BỘ -> TƯƠNG LAI >= 01/05/2016) & EDA MỞ RỘNG
     print("\n=== 6. ĐỐI CHIẾU THUẬT TOÁN TRÊN CÙNG ĐẶC TRƯNG & TẬP CHIA 80/20 ===")
     comp_df = pd.DataFrame(compare_candidate_models(df_raw))
     print(comp_df[['model_name', 'roc_auc', 'acc_50', 'f1_50', 'rec_35', 'f1_35', 'fit_time_s']].to_string(index=False))
 
-    print("\n=== 7. THỐNG KÊ MÔ TẢ THỜI GIAN XỬ LÝ & NGOẠI LAI (1.5xIQR) ===")
+    s1, s2 = two_step['stage1_dataset'], two_step['stage2_dataset']
+    print(f"\n=== 7. KIỂM CHỨNG 2 GIAI ĐOẠN ({s1['period']} n={s1['total_n']} -> {s2['period']} n={s2['total_n']}, trễ {s2['delayed_rate_pct']}%) ===")
+    for k, m in two_step['models'].items():
+        i20, fut = m['internal_test_20pct'], m['future_new_data']
+        print(
+            f"- {m['label']}: 5-Fold CV={m['cv_5fold_roc_auc_mean']:.4f}±{m['cv_5fold_roc_auc_std']:.4f} | "
+            f"Test20% AUC={i20['roc_auc']:.4f} PR={i20['pr_auc']:.4f} | "
+            f"Mới AUC={fut['roc_auc']:.4f} PR={fut['pr_auc']:.4f} PredTB={fut['mean_predicted_prob']*100:.1f}%"
+        )
+
+    summary_df, corr_target_df = run_extended_eda(df_raw, opened_dt=opened_dt)
+    print(f"Đã xuất báo cáo EDA & Kiểm chứng 2 bước: {EDA_SUMMARY_CSV_PATH}, {EVAL_METRICS_JSON_PATH}")
+
+    print("\n=== 8. THỐNG KÊ MÔ TẢ THỜI GIAN XỬ LÝ & NGOẠI LAI (1.5xIQR) ===")
     for lbl, ser in [
         ('Xác suất dự đoán tập Test', pd.Series(y_prob)),
         ('Thời gian xử lý - Đúng hạn (y=0)', df_raw.loc[df_raw['sla_violation'] == 0, 'resolution_time_hours']),
@@ -950,14 +1353,14 @@ def main() -> None:
         st = compute_descriptive_stats(ser)
         print(f"- {lbl}: Mean={st['mean']}, Med={st['median']}, IQR={st['iqr']}, Skew={st['skewness']}, Outlier(1.5xIQR)={st['outlier_count']} ({st['outlier_pct']}%)")
 
-    # 6. XUẤT 5 BIỂU ĐỒ PNG
+    # 6. XUẤT TẤT CẢ BIỂU ĐỒ PNG VÀO reports/figures/
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     plot_priority_paradox(df)
     plot_roc_and_threshold(y_test, y_prob)
     plot_beta_coefficients(coef_df)
     plot_operational_tiers(watchlist)
     plot_descriptive_stats(df_raw, y_test, y_prob)
-    print(f"Đã xuất 5 biểu đồ PNG vào: {FIGURES_DIR}")
+    print(f"Đã xuất đầy đủ biểu đồ PNG (chart1..5, eda_*, roc_comparison, feature_importance) vào: {FIGURES_DIR}")
 
 
 if __name__ == '__main__':

@@ -1,0 +1,467 @@
+{
+  "cutoff_date": "2016-05-01",
+  "stage1_dataset": {
+    "period": "T2–T4/2016 (< 01/05/2016)",
+    "total_n": 17136,
+    "train_80_n": 13708,
+    "test_20_n": 3428,
+    "delayed_rate_pct": 42.79
+  },
+  "stage2_dataset": {
+    "period": "Dữ liệu mới (>= 01/05/2016)",
+    "total_n": 7782,
+    "delayed_count": 1783,
+    "delayed_rate_pct": 22.91
+  },
+  "models": {
+    "logistic_regression": {
+      "label": "Logistic Regression (C=0.3)",
+      "cv_5fold_roc_auc_mean": 0.8041,
+      "cv_5fold_roc_auc_std": 0.0056,
+      "internal_test_20pct": {
+        "num_records": 3428,
+        "delayed_count": 1467,
+        "delayed_ratio": 0.4279,
+        "roc_auc": 0.8089,
+        "pr_auc": 0.7543,
+        "mean_predicted_prob": 0.4311,
+        "threshold_0_50": {
+          "threshold": 0.5,
+          "accuracy": 0.7293,
+          "precision": 0.6852,
+          "recall": 0.6796,
+          "f1": 0.6824,
+          "flagged_pct": 42.4,
+          "confusion_matrix": [
+            [
+              1503,
+              458
+            ],
+            [
+              470,
+              997
+            ]
+          ]
+        },
+        "threshold_0_35": {
+          "threshold": 0.35,
+          "accuracy": 0.7141,
+          "precision": 0.6286,
+          "recall": 0.8112,
+          "f1": 0.7083,
+          "flagged_pct": 55.2,
+          "confusion_matrix": [
+            [
+              1258,
+              703
+            ],
+            [
+              277,
+              1190
+            ]
+          ]
+        },
+        "threshold_0_25": {
+          "threshold": 0.25,
+          "accuracy": 0.6914,
+          "precision": 0.5917,
+          "recall": 0.8998,
+          "f1": 0.7139,
+          "flagged_pct": 65.1,
+          "confusion_matrix": [
+            [
+              1050,
+              911
+            ],
+            [
+              147,
+              1320
+            ]
+          ]
+        }
+      },
+      "future_new_data": {
+        "num_records": 7782,
+        "delayed_count": 1783,
+        "delayed_ratio": 0.2291,
+        "roc_auc": 0.7578,
+        "pr_auc": 0.4744,
+        "mean_predicted_prob": 0.243,
+        "threshold_0_50": {
+          "threshold": 0.5,
+          "accuracy": 0.7806,
+          "precision": 0.5551,
+          "recall": 0.2148,
+          "f1": 0.3097,
+          "flagged_pct": 8.9,
+          "confusion_matrix": [
+            [
+              5692,
+              307
+            ],
+            [
+              1400,
+              383
+            ]
+          ]
+        },
+        "threshold_0_35": {
+          "threshold": 0.35,
+          "accuracy": 0.77,
+          "precision": 0.4975,
+          "recall": 0.396,
+          "f1": 0.441,
+          "flagged_pct": 18.2,
+          "confusion_matrix": [
+            [
+              5286,
+              713
+            ],
+            [
+              1077,
+              706
+            ]
+          ]
+        },
+        "threshold_0_25": {
+          "threshold": 0.25,
+          "accuracy": 0.7073,
+          "precision": 0.413,
+          "recall": 0.659,
+          "f1": 0.5078,
+          "flagged_pct": 36.6,
+          "confusion_matrix": [
+            [
+              4329,
+              1670
+            ],
+            [
+              608,
+              1175
+            ]
+          ]
+        }
+      }
+    },
+    "random_forest": {
+      "label": "Random Forest (100 cây)",
+      "cv_5fold_roc_auc_mean": 0.8072,
+      "cv_5fold_roc_auc_std": 0.0039,
+      "internal_test_20pct": {
+        "num_records": 3428,
+        "delayed_count": 1467,
+        "delayed_ratio": 0.4279,
+        "roc_auc": 0.8117,
+        "pr_auc": 0.7586,
+        "mean_predicted_prob": 0.4275,
+        "threshold_0_50": {
+          "threshold": 0.5,
+          "accuracy": 0.7246,
+          "precision": 0.7032,
+          "recall": 0.6169,
+          "f1": 0.6572,
+          "flagged_pct": 37.5,
+          "confusion_matrix": [
+            [
+              1579,
+              382
+            ],
+            [
+              562,
+              905
+            ]
+          ]
+        },
+        "threshold_0_35": {
+          "threshold": 0.35,
+          "accuracy": 0.7089,
+          "precision": 0.6123,
+          "recall": 0.8718,
+          "f1": 0.7193,
+          "flagged_pct": 60.9,
+          "confusion_matrix": [
+            [
+              1151,
+              810
+            ],
+            [
+              188,
+              1279
+            ]
+          ]
+        },
+        "threshold_0_25": {
+          "threshold": 0.25,
+          "accuracy": 0.5502,
+          "precision": 0.4874,
+          "recall": 0.9891,
+          "f1": 0.653,
+          "flagged_pct": 86.8,
+          "confusion_matrix": [
+            [
+              435,
+              1526
+            ],
+            [
+              16,
+              1451
+            ]
+          ]
+        }
+      },
+      "future_new_data": {
+        "num_records": 7782,
+        "delayed_count": 1783,
+        "delayed_ratio": 0.2291,
+        "roc_auc": 0.7527,
+        "pr_auc": 0.4701,
+        "mean_predicted_prob": 0.307,
+        "threshold_0_50": {
+          "threshold": 0.5,
+          "accuracy": 0.7809,
+          "precision": 0.5903,
+          "recall": 0.143,
+          "f1": 0.2302,
+          "flagged_pct": 5.6,
+          "confusion_matrix": [
+            [
+              5822,
+              177
+            ],
+            [
+              1528,
+              255
+            ]
+          ]
+        },
+        "threshold_0_35": {
+          "threshold": 0.35,
+          "accuracy": 0.7513,
+          "precision": 0.4595,
+          "recall": 0.4835,
+          "f1": 0.4712,
+          "flagged_pct": 24.1,
+          "confusion_matrix": [
+            [
+              4985,
+              1014
+            ],
+            [
+              921,
+              862
+            ]
+          ]
+        },
+        "threshold_0_25": {
+          "threshold": 0.25,
+          "accuracy": 0.4257,
+          "precision": 0.2808,
+          "recall": 0.9647,
+          "f1": 0.4349,
+          "flagged_pct": 78.7,
+          "confusion_matrix": [
+            [
+              1593,
+              4406
+            ],
+            [
+              63,
+              1720
+            ]
+          ]
+        }
+      }
+    },
+    "decision_tree": {
+      "label": "Decision Tree (depth=10)",
+      "cv_5fold_roc_auc_mean": 0.7676,
+      "cv_5fold_roc_auc_std": 0.0045,
+      "internal_test_20pct": {
+        "num_records": 3428,
+        "delayed_count": 1467,
+        "delayed_ratio": 0.4279,
+        "roc_auc": 0.7727,
+        "pr_auc": 0.6742,
+        "mean_predicted_prob": 0.4274,
+        "threshold_0_50": {
+          "threshold": 0.5,
+          "accuracy": 0.7165,
+          "precision": 0.6523,
+          "recall": 0.7226,
+          "f1": 0.6856,
+          "flagged_pct": 47.4,
+          "confusion_matrix": [
+            [
+              1396,
+              565
+            ],
+            [
+              407,
+              1060
+            ]
+          ]
+        },
+        "threshold_0_35": {
+          "threshold": 0.35,
+          "accuracy": 0.7185,
+          "precision": 0.6372,
+          "recall": 0.7948,
+          "f1": 0.7073,
+          "flagged_pct": 53.4,
+          "confusion_matrix": [
+            [
+              1297,
+              664
+            ],
+            [
+              301,
+              1166
+            ]
+          ]
+        },
+        "threshold_0_25": {
+          "threshold": 0.25,
+          "accuracy": 0.6835,
+          "precision": 0.5898,
+          "recall": 0.8548,
+          "f1": 0.698,
+          "flagged_pct": 62.0,
+          "confusion_matrix": [
+            [
+              1089,
+              872
+            ],
+            [
+              213,
+              1254
+            ]
+          ]
+        }
+      },
+      "future_new_data": {
+        "num_records": 7782,
+        "delayed_count": 1783,
+        "delayed_ratio": 0.2291,
+        "roc_auc": 0.6778,
+        "pr_auc": 0.3924,
+        "mean_predicted_prob": 0.2372,
+        "threshold_0_50": {
+          "threshold": 0.5,
+          "accuracy": 0.7738,
+          "precision": 0.5145,
+          "recall": 0.2294,
+          "f1": 0.3173,
+          "flagged_pct": 10.2,
+          "confusion_matrix": [
+            [
+              5613,
+              386
+            ],
+            [
+              1374,
+              409
+            ]
+          ]
+        },
+        "threshold_0_35": {
+          "threshold": 0.35,
+          "accuracy": 0.7696,
+          "precision": 0.4946,
+          "recall": 0.2563,
+          "f1": 0.3376,
+          "flagged_pct": 11.9,
+          "confusion_matrix": [
+            [
+              5532,
+              467
+            ],
+            [
+              1326,
+              457
+            ]
+          ]
+        },
+        "threshold_0_25": {
+          "threshold": 0.25,
+          "accuracy": 0.7024,
+          "precision": 0.3721,
+          "recall": 0.4347,
+          "f1": 0.4009,
+          "flagged_pct": 26.8,
+          "confusion_matrix": [
+            [
+              4691,
+              1308
+            ],
+            [
+              1008,
+              775
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "top_rf_importance": [
+    {
+      "feature": "is_peak_q1",
+      "label": "Mùa cao điểm Q1 (T1–T3)",
+      "importance": 0.251556,
+      "importance_pct": 25.16
+    },
+    {
+      "feature": "u_symptom_Symptom 534",
+      "label": "Symptom: Symptom 534",
+      "importance": 0.043492,
+      "importance_pct": 4.35
+    },
+    {
+      "feature": "subcategory_Subcategory 43",
+      "label": "Subcat: Subcategory 43",
+      "importance": 0.043072,
+      "importance_pct": 4.31
+    },
+    {
+      "feature": "hour_sin",
+      "label": "Chu kỳ giờ mở (sin)",
+      "importance": 0.037463,
+      "importance_pct": 3.75
+    },
+    {
+      "feature": "hour_cos",
+      "label": "Chu kỳ giờ mở (cos)",
+      "importance": 0.032593,
+      "importance_pct": 3.26
+    },
+    {
+      "feature": "dow_sin",
+      "label": "Chu kỳ thứ trong tuần (sin)",
+      "importance": 0.031743,
+      "importance_pct": 3.17
+    },
+    {
+      "feature": "priority_2 - High",
+      "label": "Priority: 2 - High",
+      "importance": 0.028181,
+      "importance_pct": 2.82
+    },
+    {
+      "feature": "subcategory_Subcategory 223",
+      "label": "Subcat: Subcategory 223",
+      "importance": 0.027058,
+      "importance_pct": 2.71
+    },
+    {
+      "feature": "category_Category 40",
+      "label": "Cat: Category 40",
+      "importance": 0.026244,
+      "importance_pct": 2.62
+    },
+    {
+      "feature": "subcategory_Subcategory 174",
+      "label": "Subcat: Subcategory 174",
+      "importance": 0.021742,
+      "importance_pct": 2.17
+    }
+  ]
+}
